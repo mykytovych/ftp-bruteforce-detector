@@ -3,10 +3,10 @@
 A Python-based CLI tool designed to detect FTP brute-force attacks by analyzing network traffic dumps (.pcap / .pcapng). 
 
 ## Features
-- Parses network traffic using `pyshark`.
-- Identifies suspicious FTP authentication sequences (e.g., repeated `530 Not logged in` errors).
-- Correlates network events by IP address.
-- Generates reports on detected threats including attacker IP, attack duration, and attempt counts.
+- Parses network traffic using `pyshark`
+- Identifies suspicious FTP authentication sequences (e.g., repeated `530 Not logged in` errors)
+- Correlates network events by IP address
+- Generates reports on detected threats including attacker IP, attack duration, and attempt counts
 
 ## Requirements
 - Python 3.x
