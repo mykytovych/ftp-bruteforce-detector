@@ -32,7 +32,7 @@ python evaluation/real.py -f lab/captures/hydra_hit.pcap --labels lab/captures/h
 ## Scenarios
 | Run | What happens | Ground truth |
 |---|---|---|
-| `hydra_miss` | Hydra, 16 tasks, 16 users x 63 passwords, the password is not in the list | brute_force, no compromise |
+| `hydra_miss` | Hydra, 16 tasks, 16 users x 64 passwords, the password is not in the list | brute_force, no compromise |
 | `hydra_hit` | same, but the list contains `admin`'s password; Hydra stops at the hit (`-f`), the attacker logs in and runs `LIST/RETR/STOR/DELE` | brute_force, compromise |
 | `medusa_miss` | Medusa, 4 threads, same wordlist | brute_force, no compromise |
 | `spray` | Hydra, one password against 40 usernames | password_spraying |
