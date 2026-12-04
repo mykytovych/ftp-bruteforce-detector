@@ -14,19 +14,26 @@ from .sessions import SessionTracker
 from .sources import iter_events
 
 
-def analyze_events(events: Iterable[FtpEvent], cfg: DetectionConfig | None = None,
-                   hasher: PasswordHasher | None = None, meta: dict | None = None) -> AnalysisResult:
-    cfg = cfg or DetectionConfig()
-    hasher = hasher or PasswordHasher(length=cfg.hash_length)
+def extract_attempts(events: Iterable[FtpEvent], hasher: PasswordHasher
+                     ) -> tuple[list[LoginAttempt], list[CommandEvent], SessionTracker, int]:
+    """Run the per-stream state machine; returns (attempts, commands, tracker, number of events)."""
     tracker = SessionTracker(hasher)
     attempts: list[LoginAttempt] = []
     commands: list[CommandEvent] = []
     n_events = 0
-    t0 = time.perf_counter()
     for ev in events:
         n_events += 1
         for item in tracker.feed(ev):
             (commands if isinstance(item, CommandEvent) else attempts).append(item)
+    return attempts, commands, tracker, n_events
+
+
+def analyze_events(events: Iterable[FtpEvent], cfg: DetectionConfig | None = None,
+                   hasher: PasswordHasher | None = None, meta: dict | None = None) -> AnalysisResult:
+    cfg = cfg or DetectionConfig()
+    hasher = hasher or PasswordHasher(length=cfg.hash_length)
+    t0 = time.perf_counter()
+    attempts, commands, tracker, n_events = extract_attempts(events, hasher)
 
     detections, suppressed = run_detectors(attempts, cfg)
     attach_compromise(detections, attempts, commands, cfg)
