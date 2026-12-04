@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -14,6 +15,29 @@ from .parser import FIELDS, parse_row
 
 class TsharkError(RuntimeError):
     pass
+
+
+_WINDOWS_TSHARK = (
+    r"C:\Program Files\Wireshark\tshark.exe",
+    r"C:\Program Files (x86)\Wireshark\tshark.exe",
+)
+
+
+def resolve_tshark(tshark: str = "tshark") -> str | None:
+    """Find the tshark executable, or return None.
+
+    An explicit path or name is honoured as is. The default name "tshark" is
+    looked up in PATH, then in the FTPBF_TSHARK environment variable, then in
+    the standard Wireshark install folders on Windows (the installer does not
+    add them to PATH).
+    """
+    found = shutil.which(tshark)
+    if found or tshark != "tshark":
+        return found
+    env = os.environ.get("FTPBF_TSHARK")
+    if env and shutil.which(env):
+        return shutil.which(env)
+    return next((p for p in _WINDOWS_TSHARK if os.path.isfile(p)), None)
 
 
 def display_filter(ports: Collection[int]) -> str:
@@ -35,11 +59,13 @@ def tshark_command(pcap: str, ports: Collection[int], tshark: str = "tshark") ->
 
 def iter_tshark_rows(pcap: str, ports: Collection[int], tshark: str = "tshark") -> Iterator[list[str]]:
     """Stream tshark's field output line by line (no intermediate file)."""
-    if shutil.which(tshark) is None:
-        raise TsharkError(f"'{tshark}' not found. Install Wireshark/tshark or use --tsv.")
+    exe = resolve_tshark(tshark)
+    if exe is None:
+        raise TsharkError(f"'{tshark}' not found. Install Wireshark/tshark, pass --tshark PATH, "
+                          "set FTPBF_TSHARK or use --tsv.")
     with tempfile.TemporaryFile() as err:
         proc = subprocess.Popen(
-            tshark_command(pcap, ports, tshark),
+            tshark_command(pcap, ports, exe),
             stdout=subprocess.PIPE, stderr=err,
             text=True, encoding="utf-8", errors="replace", bufsize=1 << 20,
         )
@@ -60,7 +86,7 @@ def iter_tshark_rows(pcap: str, ports: Collection[int], tshark: str = "tshark") 
 
 
 def iter_tsv_rows(path: str) -> Iterator[list[str]]:
-    fh = sys.stdin if path == "-" else open(path, encoding="utf-8", errors="replace")
+    fh = sys.stdin if path == "-" else open(path, encoding="utf-8-sig", errors="replace")  # -sig: PowerShell adds a BOM
     try:
         for line in fh:
             yield line.rstrip("\r\n").split("\t")
