@@ -12,6 +12,9 @@ in Ukrainian; the JSON report uses English keys.
 - **TCP-stream state machine** – `USER`/`PASS` are correlated with `230`/`530` per `tcp.stream`.
   Commands and replies split across segments, multi-line replies, several attempts in one
   connection, pipelining and concurrent connections are handled correctly.
+- **TCP retransmissions are dropped** before the state machine, using the raw TCP sequence
+  number (`tcp.seq_raw`): exact duplicates and keep-alive probes disappear, partial overlaps are
+  trimmed to the new bytes, merely late segments are kept. `--keep-retransmissions` turns it off.
 - **No plaintext passwords** – only a truncated, per-run salted SHA-256 digest is kept, used
   to count password uniqueness.
 - **Four attack types**, detected with sliding time windows: `brute_force`, `password_spraying`,
@@ -78,9 +81,11 @@ Equivalent manual export for Wireshark users (prefer `--export-tsv`, it writes t
 & "C:\Program Files\Wireshark\tshark.exe" -r capture.pcap -n -o tcp.desegment_tcp_streams:FALSE `
   -Y "tcp.len > 0 && tcp.port == 21" -T fields -E separator=/t -E occurrence=f `
   -e frame.time_epoch -e ip.src -e ip.dst -e ipv6.src -e ipv6.dst `
-  -e tcp.srcport -e tcp.dstport -e tcp.stream -e tcp.payload |
+  -e tcp.srcport -e tcp.dstport -e tcp.stream -e tcp.payload -e tcp.seq_raw |
   Out-File -Encoding utf8 fields.tsv
 ```
+The last column (`tcp.seq_raw`) is optional: TSV files exported by older versions (9 columns)
+are still analysed, just without retransmission filtering.
 In Windows PowerShell 5.1 a plain `> fields.tsv` writes UTF-16, which cannot be read; use
 `Out-File -Encoding utf8` (the BOM it adds is accepted) or `cmd /c "... > fields.tsv"`.
 
@@ -108,6 +113,7 @@ ftpbf/
   cli.py                 argparse front-end
   sources.py             tshark streaming (subprocess) / TSV reader / TSV export
   parser.py              tshark row -> FtpEvent
+  dedup.py               TCP retransmission filter (seen sequence ranges per stream/direction)
   sessions.py            per-TCP-stream state machine -> LoginAttempt / CommandEvent
   hashing.py             truncated salted SHA-256
   detectors.py           sliding-window detectors + false-positive guards + severity
@@ -162,6 +168,8 @@ detector mistakes on it are results, not test failures.
 ```powershell
 python evaluation/evaluate.py --volumes 1000,10000,100000 --repeats 3            # --set basic|hard|all
 python evaluation/evaluate.py --tshark "C:\Program Files\Wireshark\tshark.exe"   # tshark not in PATH
+python evaluation/evaluate.py --volumes 1000,10000 --retrans-prob 0.1                         # lossy link
+python evaluation/evaluate.py --volumes 1000,10000 --retrans-prob 0.1 --keep-retransmissions  # ... without the filter
 python evaluation/sensitivity.py --volume 10000 --repeats 3
 python evaluation/baselines.py --volume 10000 --repeats 3
 python evaluation/baselines.py --legacy-python path\to\venv\Scripts\python.exe --timing-volumes 1000,10000
@@ -250,9 +258,43 @@ lasts only ~3 hours - over days, every IP with 5 typos would raise an alarm.
 Current pipeline, 100 000 background packets (~101 000 in the PCAP): tshark ≈ 2.2 s, analyzer ≈ 0.19 s
 (`pkts/s` ≈ 45 000 end to end). tshark dominates the time (> 90 %).
 
+### TCP retransmissions
+`--retrans-prob 0.1` makes the generator send ~10 % of the payload segments twice (identical
+bytes and sequence number, 0.2-1 s later). Same datasets analysed with and without the filter
+(3 seeds × volumes 1 000 / 10 000, 78 datasets):
+
+| Set | Filter | TP | FP | FN | Precision | Recall | F1 |
+|---|---|---|---|---|---|---|---|
+| basic | on | 30 | 0 | 0 | 1.000 | 1.000 | 1.000 |
+| basic | off | 30 | 0 | 0 | 1.000 | 1.000 | 1.000 |
+| hard | on | 12 | 18 | 12 | 0.400 | 0.500 | 0.444 |
+| hard | off | 14 | 16 | 10 | 0.467 | 0.583 | 0.519 |
+
+What this does and does not show:
+- Retransmissions do not change the verdicts on the basic set (the thresholds have a margin
+  over a few duplicated attempts). The filter is about correctness of the evidence, not
+  about the headline metric. Unit tests show what a duplicate does to the state machine: a
+  retransmitted `530` can swallow a real `230` (the success is lost, the third attempt shows
+  as a failure), and a retransmitted `PASS` leaves a ghost entry that gives the next failure
+  the previous attempt's username, hash and time.
+- On the hard set the filter makes the score **lower**, and that is an artefact, not a defect:
+  without it, `spray_slow` is classified as `password_spraying` in 2 of 6 runs. Example
+  (volume 1 000, seed 1): 42 failed logins are counted instead of the real 40, and the
+  misattributed timestamps create an 11-user "spray" window that does not exist in the traffic.
+  The label is right for the wrong reason.
+- These numbers are **not comparable** with the tables above: with `--retrans-prob > 0` the
+  generator draws more random numbers, so every dataset is a different realisation (for
+  example `nat_brute_force` happens to come out as `brute_force` in all 6 runs here). Only
+  the on/off rows of this table are paired.
+- Cost: on 100 000 background packets the analyzer takes ≈ 0.26 s with the filter and ≈ 0.21 s
+  without it (single run; end to end unchanged within noise, tshark dominates).
+
 ## Limitations
 - Encrypted control channels (FTPS / `AUTH TLS`, SFTP) cannot be inspected.
-- TCP retransmissions are not de-duplicated; capture loss can hide attempts.
+- Retransmitted bytes are dropped, but lost packets are not recovered: a hole in the capture
+  stays a hole and can hide attempts. Reordered segments are processed in arrival order, and
+  only the last 256 disjoint byte ranges per stream direction are remembered (matters only
+  for captures with massive loss).
 - All results are on synthetic Scapy traffic, including the hard set, which is my construction
   of plausible failure modes, not a sample of real networks. Thresholds are heuristics; tune
   them for real traffic and validate on a lab capture (Hydra/Medusa against vsftpd) or a public
