@@ -48,17 +48,17 @@ def metrics(c: dict) -> dict:
     return {"precision": p, "recall": r, "f1": f1}
 
 
-def run_dataset(path: str, name: str, cfg: DetectionConfig, tmp: str) -> dict:
+def run_dataset(path: str, name: str, cfg: DetectionConfig, tmp: str, tshark: str = "tshark") -> dict:
     sc = SCENARIOS[name]
     tsv = os.path.join(tmp, "x.tsv")
     t = time.perf_counter()
-    rows = export_tsv(path, tsv, cfg.ports)
+    rows = export_tsv(path, tsv, cfg.ports, tshark)
     t_tshark = time.perf_counter() - t
     t = time.perf_counter()
     r = analyze_file(tsv, cfg, tsv=True)
     t_analyze = time.perf_counter() - t
     t = time.perf_counter()
-    analyze_file(path, cfg)
+    analyze_file(path, cfg, tshark=tshark)
     t_e2e = time.perf_counter() - t
     os.remove(tsv)
     detected = {d.attack_type.value for d in r.detections}
@@ -70,7 +70,7 @@ def run_dataset(path: str, name: str, cfg: DetectionConfig, tmp: str) -> dict:
     }
 
 
-def evaluate(volumes, repeats, cfg, keep=None) -> list[dict]:
+def evaluate(volumes, repeats, cfg, keep=None, tshark: str = "tshark") -> list[dict]:
     details = []
     for vol in volumes:
         for seed in range(1, repeats + 1):
@@ -81,7 +81,7 @@ def evaluate(volumes, repeats, cfg, keep=None) -> list[dict]:
                 pkts = build_scenario(name, bg, seed, cfg.ports[0])
                 path = os.path.join(work, f"v{vol}_s{seed}_{name}.pcap")
                 write_pcap(path, pkts)
-                row = run_dataset(path, name, cfg, work)
+                row = run_dataset(path, name, cfg, work, tshark)
                 row.update(volume=vol, seed=seed, pcap_packets=len(pkts),
                            pcap_mb=os.path.getsize(path) / 1e6)
                 details.append(row)
@@ -163,12 +163,13 @@ def main() -> int:
     ap.add_argument("--volumes", default="1000,10000,100000", help="comma-separated background packet counts")
     ap.add_argument("--repeats", type=int, default=3, help="datasets per volume (different seeds)")
     ap.add_argument("--out", default="results")
+    ap.add_argument("--tshark", default="tshark", help="path to the tshark binary")
     ap.add_argument("--keep", metavar="DIR", help="keep generated PCAPs in DIR (default: delete)")
     args = ap.parse_args()
     cfg = DetectionConfig()
     volumes = [int(v) for v in args.volumes.split(",")]
     print(f"Оцінювання: обсяги={volumes}, повторів={args.repeats}, сценаріїв={len(SCENARIOS)}")
-    details = evaluate(volumes, args.repeats, cfg, args.keep)
+    details = evaluate(volumes, args.repeats, cfg, args.keep, args.tshark)
     summary = summarise(details)
     save(args.out, details, summary, args)
     print("\n" + table(summary) + "\n\n" + scenario_table(details))
