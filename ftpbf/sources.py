@@ -86,7 +86,7 @@ def iter_tshark_rows(pcap: str, ports: Collection[int], tshark: str = "tshark") 
 
 
 def iter_tsv_rows(path: str) -> Iterator[list[str]]:
-    fh = sys.stdin if path == "-" else open(path, encoding="utf-8", errors="replace")
+    fh = sys.stdin if path == "-" else open(path, encoding="utf-8-sig", errors="replace")  # -sig: PowerShell adds a BOM
     try:
         for line in fh:
             yield line.rstrip("\r\n").split("\t")

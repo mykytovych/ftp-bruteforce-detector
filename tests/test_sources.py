@@ -30,3 +30,10 @@ def test_missing_tshark_gives_actionable_error(monkeypatch):
     monkeypatch.setattr(sources, "resolve_tshark", lambda name="tshark": None)
     with pytest.raises(TsharkError, match="--tshark"):
         next(iter_tshark_rows("x.pcap", (21,)))
+
+
+def test_tsv_with_utf8_bom_keeps_first_row(tmp_path):
+    f = tmp_path / "x.tsv"
+    f.write_bytes(b"\xef\xbb\xbf1700000000.0\t1.1.1.1\t2.2.2.2\t\t\t40000\t21\t0\t55534552\n")
+    first = next(sources.iter_tsv_rows(str(f)))
+    assert first[0] == "1700000000.0"
