@@ -72,16 +72,17 @@ def run_dataset(path: str, name: str, cfg: DetectionConfig, tmp: str, tshark: st
     }
 
 
-def evaluate(volumes, repeats, cfg, keep=None, tshark: str = "tshark", scenarios=None) -> list[dict]:
+def evaluate(volumes, repeats, cfg, keep=None, tshark: str = "tshark", scenarios=None,
+             retrans_prob: float = 0.0) -> list[dict]:
     scenarios = scenarios or ALL_SCENARIOS
     details = []
     for vol in volumes:
         for seed in range(1, repeats + 1):
             work = keep or tempfile.mkdtemp(prefix="ftpbf-eval-")
             os.makedirs(work, exist_ok=True)
-            bg = build_background(vol, seed, cfg.ports[0])
+            bg = build_background(vol, seed, cfg.ports[0], retrans_prob)
             for name in scenarios:
-                pkts = build_scenario(name, bg, seed, cfg.ports[0])
+                pkts = build_scenario(name, bg, seed, cfg.ports[0], retrans_prob)
                 path = os.path.join(work, f"v{vol}_s{seed}_{name}.pcap")
                 write_pcap(path, pkts)
                 row = run_dataset(path, name, cfg, work, tshark)
@@ -178,15 +179,19 @@ def main() -> int:
     ap.add_argument("--repeats", type=int, default=3, help="datasets per volume (different seeds)")
     ap.add_argument("--out", default="results")
     ap.add_argument("--tshark", default="tshark", help="path to the tshark binary")
+    ap.add_argument("--retrans-prob", type=float, default=0.0,
+                    help="probability that a payload segment is retransmitted in the generated PCAPs")
+    ap.add_argument("--keep-retransmissions", action="store_true",
+                    help="analyse WITHOUT dropping TCP retransmissions (to measure what the filter fixes)")
     ap.add_argument("--set", choices=list(SCENARIO_SETS), default="all", dest="scenario_set",
                     help="scenario set: basic (original 7), hard (new, honest FP/FN) or all")
     ap.add_argument("--keep", metavar="DIR", help="keep generated PCAPs in DIR (default: delete)")
     args = ap.parse_args()
-    cfg = DetectionConfig()
+    cfg = DetectionConfig(dedup_retransmissions=not args.keep_retransmissions)
     scenarios = SCENARIO_SETS[args.scenario_set]
     volumes = [int(v) for v in args.volumes.split(",")]
     print(f"Оцінювання: обсяги={volumes}, повторів={args.repeats}, сценаріїв={len(scenarios)}")
-    details = evaluate(volumes, args.repeats, cfg, args.keep, args.tshark, scenarios)
+    details = evaluate(volumes, args.repeats, cfg, args.keep, args.tshark, scenarios, args.retrans_prob)
     summary = summarise(details)
     save(args.out, details, summary, args)
     print("\n" + table(summary) + "\n\n" + scenario_table(details))
