@@ -117,3 +117,13 @@ def test_cli_end_to_end_on_a_tsv(tmp_path, monkeypatch, capsys):
     assert real.main() == 0
     assert "Розмічених атак: 1; виявлено: 1" in capsys.readouterr().out
     assert json.loads((tmp_path / "e2e.json").read_text(encoding="utf-8"))["summary"]["recall"] == 1.0
+
+
+def test_unknown_compromise_is_not_scored(tmp_path):
+    f = tmp_path / "l.json"
+    f.write_text(json.dumps({"attacks": [{"type": "brute_force", "sources": [ATTACKER], "start": 100, "end": 115,
+                                          "compromised": None, "note": "source: dataset docs"}]}),
+                 encoding="utf-8")
+    rep = real.evaluate_labels(analyze_events(_events()), real.load_labels(str(f)))
+    assert rep["summary"]["compromise_scored"] == 0 and rep["summary"]["compromise_correct"] == 0
+    assert "?/ні" in real.render(rep)

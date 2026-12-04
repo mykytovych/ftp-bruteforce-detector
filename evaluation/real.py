@@ -14,6 +14,7 @@ Label file (JSON). Times are epoch seconds or ISO 8601 strings (with offset or "
       ]
     }
 
+"compromised": null means "unknown" (not scored); "note" is free text.
 Matching rule: a detection belongs to a labelled attack when it shares a source IP with it and
 its time span touches [start - slack, end + slack]. A detection that belongs to no attack is a
 false alarm (anything not listed as an attack is legitimate by definition). Reported per attack:
@@ -61,7 +62,9 @@ def load_labels(path: str) -> dict:
         if end < start:
             raise ValueError(f"attack #{i}: 'end' is before 'start'")
         attacks.append({"type": a["type"], "sources": list(a["sources"]), "start": start, "end": end,
-                        "compromised": bool(a.get("compromised", False))})
+                        "compromised": None if a.get("compromised", False) is None
+                        else bool(a.get("compromised", False)),
+                        "note": a.get("note", "")})
     return {"name": data.get("name", os.path.basename(path)), "ports": data.get("ports"), "attacks": attacks}
 
 
@@ -80,7 +83,8 @@ def evaluate_labels(result: AnalysisResult, labels: dict, slack: float = 60.0) -
         attacks_out.append({
             "type": a["type"], "sources": a["sources"], "start": iso(a["start"]), "end": iso(a["end"]),
             "detected": bool(hits), "detected_types": found_types, "type_correct": a["type"] in found_types,
-            "compromise_expected": a["compromised"], "compromise_detected": any(d.compromised for d in hits),
+            "compromise_expected": a["compromised"],  # None = unknown, not scored
+            "compromise_detected": any(d.compromised for d in hits),
             "failed_attempts_in_detections": sum(d.failed_attempts for d in hits),
         })
     false_alarms = [{
@@ -99,7 +103,9 @@ def evaluate_labels(result: AnalysisResult, labels: dict, slack: float = 60.0) -
             "attacks_labelled": n,
             "attacks_detected": sum(a["detected"] for a in attacks_out),
             "type_correct": sum(a["type_correct"] for a in attacks_out),
-            "compromise_correct": sum(a["compromise_expected"] == a["compromise_detected"] for a in attacks_out),
+            "compromise_correct": sum(a["compromise_expected"] == a["compromise_detected"]
+                                      for a in attacks_out if a["compromise_expected"] is not None),
+            "compromise_scored": sum(a["compromise_expected"] is not None for a in attacks_out),
             "detections": n_det,
             "false_alarms": len(false_alarms),
             "recall": (sum(a["detected"] for a in attacks_out) / n) if n else None,
@@ -108,12 +114,17 @@ def evaluate_labels(result: AnalysisResult, labels: dict, slack: float = 60.0) -
     }
 
 
+def _yn(v) -> str:
+    return "?" if v is None else "так" if v else "ні"
+
+
 def render(rep: dict) -> str:
     s = rep["summary"]
     pct = lambda v: "—" if v is None else f"{v:.3f}"  # noqa: E731
     lines = [f"## {rep['name']}", "",
              f"Розмічених атак: {s['attacks_labelled']}; виявлено: {s['attacks_detected']}; "
-             f"правильний тип: {s['type_correct']}; компрометація вірна: {s['compromise_correct']}",
+             f"правильний тип: {s['type_correct']}; "
+             f"компрометація вірна: {s['compromise_correct']} з {s['compromise_scored']} оцінених",
              f"Спрацьовувань: {s['detections']}; хибних: {s['false_alarms']}; "
              f"Recall: {pct(s['recall'])}; Precision (за спрацьовуваннями): {pct(s['detection_precision'])}", ""]
     if rep["attacks"]:
@@ -123,7 +134,7 @@ def render(rep: dict) -> str:
             lines.append(f"| {a['type']} | {', '.join(a['sources'][:3])}{'…' if len(a['sources']) > 3 else ''} "
                          f"| {'так' if a['detected'] else 'НІ'} | {', '.join(a['detected_types']) or '—'} "
                          f"| {'так' if a['type_correct'] else 'ні'} "
-                         f"| {'так' if a['compromise_expected'] else 'ні'}/"
+                         f"| {_yn(a['compromise_expected'])}/"
                          f"{'так' if a['compromise_detected'] else 'ні'} |")
         lines.append("")
     for f in rep["false_alarms"]:
