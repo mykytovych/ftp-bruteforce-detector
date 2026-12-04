@@ -1,5 +1,4 @@
 import json
-import shutil
 
 import pytest
 
@@ -7,11 +6,11 @@ from ftpbf.analyzer import analyze_file
 from ftpbf.cli import main
 from ftpbf.config import DetectionConfig
 from ftpbf.report import render_console
-from ftpbf.sources import export_tsv
+from ftpbf.sources import export_tsv, resolve_tshark
 from tests.generate_pcap import generate
 from tests.scenarios import SCENARIOS
 
-needs_tshark = pytest.mark.skipif(shutil.which("tshark") is None, reason="tshark not installed")
+needs_tshark = pytest.mark.skipif(resolve_tshark() is None, reason="tshark not installed")
 
 
 @pytest.fixture(scope="module")
