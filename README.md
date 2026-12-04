@@ -1,5 +1,7 @@
 # FTP Brute-Force Detector
 
+[![CI](https://github.com/mykytovych/ftp-bruteforce-detector/actions/workflows/ci.yml/badge.svg)](https://github.com/mykytovych/ftp-bruteforce-detector/actions/workflows/ci.yml)
+
 A modular command-line tool that detects brute-force attacks on FTP by analysing
 network captures with **tshark** (Wireshark's CLI). It is the practical part of the
 coursework *"Detecting Brute-Force Attacks Using Wireshark"*. The console report is
@@ -31,7 +33,9 @@ in Ukrainian; the JSON report uses English keys.
 - Python 3.10+
 - `tshark` (Wireshark) – only required for PCAP input; see [Installation](#installation)
 - `pip install -r requirements.txt` (`scapy` for the test generator, `pytest`, `matplotlib`
-  for the sensitivity plots); the detector itself uses only the standard library
+  for the sensitivity plots); the detector itself uses only the standard library.
+  `pip install -e ".[dev]"` installs the package (command `ftpbf`, also `python -m ftpbf`) together
+  with all development tools incl. `ruff`
 
 ## Installation
 ### Windows (PowerShell)
@@ -158,9 +162,15 @@ traffic, not what the detector outputs, and thresholds are not tuned on it):
 
 ## Tests
 ```powershell
+pip install -e ".[dev]"
+ruff check .
 pytest
 ```
-Tests that need tshark are skipped when it cannot be found (see [Installation](#installation)).
+Tests that need tshark are skipped when it cannot be found (see [Installation](#installation));
+with `FTPBF_REQUIRE_TSHARK=1` a missing tshark is an error instead. CI (GitHub Actions) does both:
+Linux with Python 3.10 / 3.12 / 3.14 and tshark from `apt`, Windows with Python 3.14 and
+Wireshark from Chocolatey; it runs `ruff check .`, `ftpbf --version` and `pytest` and sets
+`FTPBF_REQUIRE_TSHARK=1`. `ruff format` is deliberately not enforced.
 The hard set is only checked structurally (it builds, is deterministic, has the intended shape);
 detector mistakes on it are results, not test failures.
 
