@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ftpbf"
+dynamic = ["version"]
+description = "FTP brute-force detector built on top of tshark (practical part of a coursework)"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = []  # the detector itself uses only the standard library
+
+[project.optional-dependencies]
+# scapy: test/dataset generator, matplotlib: sensitivity plots, ruff: linter
+dev = ["scapy>=2.5", "pytest>=7", "matplotlib>=3.7", "ruff>=0.5"]
+
+[project.scripts]
+ftpbf = "ftpbf.cli:main"
+
+[tool.setuptools]
+packages = ["ftpbf"]
+
+[tool.setuptools.dynamic]
+version = { attr = "ftpbf.__version__" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "W"]
+ignore = [
+    "E731",  # detectors.py binds small predicate lambdas on purpose
+    "B905",  # zip() over equally long sequences; strict= would only add noise
+]
