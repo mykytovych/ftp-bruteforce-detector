@@ -5,7 +5,6 @@ import pytest
 from ftpbf.analyzer import analyze_file
 from ftpbf.cli import main
 from ftpbf.config import DetectionConfig
-from ftpbf.report import render_console
 from ftpbf.sources import export_tsv, resolve_tshark
 from tests.generate_pcap import generate
 from tests.scenarios import HARD_SCENARIOS, SCENARIOS

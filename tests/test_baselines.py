@@ -3,6 +3,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "evaluation"))
 import baselines  # noqa: E402
+
 from tests.helpers import fail  # noqa: E402
 
 

@@ -40,7 +40,7 @@ class DetectionConfig:
     compromise_grace: float = 600.0  # a 230 this long after the episode still counts
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "DetectionConfig":
+    def from_dict(cls, data: dict[str, Any]) -> DetectionConfig:
         known = {f.name for f in fields(cls)}
         unknown = set(data) - known
         if unknown:
@@ -51,7 +51,7 @@ class DetectionConfig:
         return cls(**data)
 
     @classmethod
-    def from_file(cls, path: str) -> "DetectionConfig":
+    def from_file(cls, path: str) -> DetectionConfig:
         with open(path, encoding="utf-8") as fh:
             return cls.from_dict(json.load(fh))
 

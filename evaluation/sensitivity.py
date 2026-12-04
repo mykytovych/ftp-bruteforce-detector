@@ -26,6 +26,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from evaluate import confusion, metrics  # noqa: E402
+
 from ftpbf.analyzer import analyze_events  # noqa: E402
 from ftpbf.config import DetectionConfig  # noqa: E402
 from ftpbf.sources import export_tsv, iter_events  # noqa: E402

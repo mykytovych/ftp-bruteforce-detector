@@ -6,8 +6,15 @@ import pytest
 from scapy.layers.inet import IP, TCP
 from scapy.layers.l2 import Ether
 
-from tests.scenarios import (ALL_SCENARIOS, ATTACK_TYPES, HARD_SCENARIOS, NAT_IP, SCENARIO_SETS, SCENARIOS,
-                             build_scenario)
+from tests.scenarios import (
+    ALL_SCENARIOS,
+    ATTACK_TYPES,
+    HARD_SCENARIOS,
+    NAT_IP,
+    SCENARIO_SETS,
+    SCENARIOS,
+    build_scenario,
+)
 
 
 def test_sets_are_disjoint_and_complete():
