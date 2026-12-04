@@ -38,6 +38,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from evaluate import metrics  # noqa: E402
 from sensitivity import prepare  # noqa: E402
+
 from ftpbf.analyzer import analyze_events, analyze_file, extract_attempts  # noqa: E402
 from ftpbf.config import DetectionConfig  # noqa: E402
 from ftpbf.dedup import RetransmissionFilter  # noqa: E402

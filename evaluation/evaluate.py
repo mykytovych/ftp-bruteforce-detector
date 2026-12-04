@@ -29,8 +29,7 @@ sys.path.insert(0, ROOT)
 from ftpbf.analyzer import analyze_file  # noqa: E402
 from ftpbf.config import DetectionConfig  # noqa: E402
 from ftpbf.sources import export_tsv  # noqa: E402
-from tests.scenarios import (ALL_SCENARIOS, ATTACK_TYPES, SCENARIO_SETS, build_background,  # noqa: E402
-                             build_scenario, write_pcap)
+from tests.scenarios import ALL_SCENARIOS, ATTACK_TYPES, SCENARIO_SETS, build_background, build_scenario, write_pcap  # noqa: E402
 
 
 def confusion(expected: set, detected: set) -> dict:
@@ -122,7 +121,8 @@ def summarise(details: list[dict]) -> list[dict]:
                 "avg_tshark_s": mean(r["tshark_s"] for r in rows),
                 "avg_analyze_s": mean(r["analyze_s"] for r in rows),
                 "avg_e2e_s": mean(r["e2e_s"] for r in rows),
-                "pkts_per_s_analyze": sum(r["ftp_packets"] for r in rows) / max(sum(r["analyze_s"] for r in rows), 1e-9),
+                "pkts_per_s_analyze": sum(r["ftp_packets"] for r in rows)
+                / max(sum(r["analyze_s"] for r in rows), 1e-9),
                 "pkts_per_s_e2e": sum(r["pcap_packets"] for r in rows) / max(sum(r["e2e_s"] for r in rows), 1e-9),
             })
     return out
@@ -170,7 +170,8 @@ def save(out: str, details, summary, args) -> None:
             for r in rows:
                 w.writerow({k: (";".join(v) if isinstance(v, list) else v) for k, v in r.items()})
     with open(os.path.join(out, "evaluation.md"), "w", encoding="utf-8") as f:
-        f.write("## Підсумкові метрики\n\n" + table(summary) + "\n\n## За сценаріями\n\n" + scenario_table(details) + "\n")
+        f.write("## Підсумкові метрики\n\n" + table(summary)
+                + "\n\n## За сценаріями\n\n" + scenario_table(details) + "\n")
 
 
 def main() -> int:

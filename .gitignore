@@ -7,3 +7,7 @@ __pycache__/
 *.tsv
 datasets/
 results/
+*.egg-info/
+build/
+dist/
+.ruff_cache/

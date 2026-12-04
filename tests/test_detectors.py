@@ -4,7 +4,7 @@ from ftpbf.detectors import assign_severity, run_detectors
 from ftpbf.models import AttackType, Severity
 from ftpbf.postcompromise import attach_compromise
 
-from .helpers import HASHER, fail, ev, login_events
+from .helpers import HASHER, ev, fail, login_events
 
 CFG = DetectionConfig()
 types = lambda dets: [d.attack_type for d in dets]

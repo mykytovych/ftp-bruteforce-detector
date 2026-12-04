@@ -42,7 +42,7 @@ def main() -> None:
                     help="probability that a payload segment is retransmitted (default 0)")
     ap.add_argument("--scenario", action="append", choices=list(ALL_SCENARIOS))
     a = ap.parse_args()
-    for name, info in generate(a.out, a.volume, a.seed, a.port, a.scenario, a.retrans_prob).items():
+    for info in generate(a.out, a.volume, a.seed, a.port, a.scenario, a.retrans_prob).values():
         print(f"[*] {info['file']}: {info['packets']} packets  expected={info['expected_attack_types'] or '-'}")
 
 

@@ -15,8 +15,8 @@ from .sources import TsharkError, export_tsv
 def _ports(value: str) -> list[int]:
     try:
         return [int(p) for p in value.split(",") if p.strip()]
-    except ValueError:
-        raise argparse.ArgumentTypeError(f"invalid port list: {value!r}")
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"invalid port list: {value!r}") from exc
 
 
 def build_parser() -> argparse.ArgumentParser:

@@ -204,7 +204,7 @@ def _spraying(cap, rng, port) -> None:
     attacker = "203.0.113.77"
     users = [f"svc{i:02d}" for i in range(40)]
     t = BASE_TS + 5000
-    for rnd, pw in enumerate(["Winter2024!", "Welcome1", "Company2024"]):
+    for pw in ["Winter2024!", "Welcome1", "Company2024"]:
         t = guesser(cap, rng, port, attacker, t, [(u, pw, False) for u in users], 5, (0.4, 1.0))
         t += 20  # pause between rounds to stay under lockout counters
 
