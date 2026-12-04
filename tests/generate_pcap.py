@@ -1,36 +1,47 @@
+"""Generate the labelled PCAP datasets.
+
+    python tests/generate_pcap.py --out datasets --volume 10000 --seed 1
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
 import os
-from scapy.all import Ether, IP, TCP, Raw, wrpcap
+import sys
 
-def generate_full_mock_attack(filename):
-    """
-    Generates a realistic mock PCAP with Ethernet frames, 
-    FTP requests (USER), and responses (530/230).
-    """
-    packets = []
-    attacker_ip = "192.168.1.105"
-    server_ip = "192.168.1.10"
-    
-    users = ["admin", "root", "test", "user", "guest", "administrator"]
-    
-    # 1. Generate 6 failed login attempts
-    for i, user in enumerate(users):
-        # Adding Ether() makes it a valid MAC-layer frame that Wireshark parses correctly
-        req = Ether() / IP(src=attacker_ip, dst=server_ip) / TCP(sport=40000+i, dport=21) / Raw(load=f"USER {user}\r\n".encode())
-        packets.append(req)
-        
-        res = Ether() / IP(src=server_ip, dst=attacker_ip) / TCP(sport=21, dport=40000+i) / Raw(load=b"530 Not logged in.\r\n")
-        packets.append(res)
-        
-    # 2. Generate 1 successful login attempt
-    req_succ = Ether() / IP(src=attacker_ip, dst=server_ip) / TCP(sport=40010, dport=21) / Raw(load=b"USER admin\r\n")
-    packets.append(req_succ)
-    
-    res_succ = Ether() / IP(src=server_ip, dst=attacker_ip) / TCP(sport=21, dport=40010) / Raw(load=b"230 User logged in.\r\n")
-    packets.append(res_succ)
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-    wrpcap(filename, packets)
-    print(f"[*] Generated full test file '{filename}' with Ethernet layer.")
+from tests.scenarios import SCENARIOS, build_background, build_scenario, write_pcap  # noqa: E402
+
+
+def generate(out: str, volume: int, seed: int, port: int = 21, names=None) -> dict:
+    os.makedirs(out, exist_ok=True)
+    bg = build_background(volume, seed, port)
+    labels = {}
+    for name in names or SCENARIOS:
+        pkts = build_scenario(name, bg, seed, port)
+        path = os.path.join(out, f"{name}.pcap")
+        write_pcap(path, pkts)
+        sc = SCENARIOS[name]
+        labels[name] = {"file": path, "packets": len(pkts), "description": sc.description,
+                        "expected_attack_types": sorted(sc.expected), "compromised": sc.compromised}
+    with open(os.path.join(out, "labels.json"), "w", encoding="utf-8") as fh:
+        json.dump(labels, fh, indent=2)
+    return labels
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--out", default="datasets")
+    ap.add_argument("--volume", type=int, default=10_000, help="approx. background packets")
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--port", type=int, default=21)
+    ap.add_argument("--scenario", action="append", choices=list(SCENARIOS))
+    a = ap.parse_args()
+    for name, info in generate(a.out, a.volume, a.seed, a.port, a.scenario).items():
+        print(f"[*] {info['file']}: {info['packets']} packets  expected={info['expected_attack_types'] or '-'}")
+
 
 if __name__ == "__main__":
-    os.makedirs("tests", exist_ok=True)
-    generate_full_mock_attack("tests/mock_attack.pcap")
+    main()
