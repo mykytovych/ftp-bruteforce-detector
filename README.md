@@ -116,10 +116,13 @@ ftpbf/
   report.py              Ukrainian console report + JSON
   config.py, models.py   thresholds and data classes
 tests/
-  scenarios.py           Scapy scenario builder with ground truth
+  scenarios.py           Scapy scenario builder with ground truth (basic + hard sets)
   generate_pcap.py       dataset generator CLI
   test_*.py              pytest suite (unit + tshark integration)
-evaluation/evaluate.py   precision/recall/F1 + timing benchmark
+evaluation/
+  evaluate.py            precision/recall/F1 + timing benchmark (basic and hard sets)
+  sensitivity.py         one-threshold-at-a-time sweeps -> CSV + Precision/Recall plots
+  baselines.py           naive / legacy baselines + timing against the old pyshark script
 ```
 
 ## Test datasets
@@ -127,34 +130,135 @@ evaluation/evaluate.py   precision/recall/F1 + timing benchmark
 python tests/generate_pcap.py --out datasets --volume 10000 --seed 1
 ```
 Writes one PCAP per scenario plus `labels.json`. Each is legitimate background traffic
-(`--volume` packets, ~4 % of sessions with a single typo) plus one scenario:
+(`--volume` packets, ~4 % of sessions with a single typo) plus one scenario. Datasets are
+generated on demand (`*.pcap` is git-ignored).
+
+**Basic set** (the detector is developed against it):
 `normal`, `noisy_legit` (30 retries of one wrong password, fixed later), `bruteforce_fail`
 (4 concurrent workers), `bruteforce_success` (finds the password, then `LIST/RETR/STOR/DELE`),
-`spraying`, `low_and_slow`, `distributed`. Datasets are generated on demand (`*.pcap` is
-git-ignored).
+`spraying`, `low_and_slow`, `distributed`.
+
+**Hard set** (added to expose weaknesses; the labels describe what really happens in the
+traffic, not what the detector outputs, and thresholds are not tuned on it):
+
+| Scenario | Truth | What makes it hard |
+|---|---|---|
+| `nat_brute_force` | brute_force, no compromise | attacker and 25 legit users share one NAT address |
+| `nat_legit_burst` | no attack | 100 legit users behind one NAT, 20 % mistype |
+| `spray_slow` | password_spraying | one try per ~95 s: under the spray rate |
+| `spray_stealth` | password_spraying | one try per ~6 min over ~3 h: under every window |
+| `single_connection` | brute_force | 80 guesses inside one TCP connection |
+| `password_rotation` | no attack | 40 employees fail 2-4 times after a forced password change |
 
 ## Tests
 ```powershell
 pytest
 ```
 Tests that need tshark are skipped when it cannot be found (see [Installation](#installation)).
+The hard set is only checked structurally (it builds, is deterministic, has the intended shape);
+detector mistakes on it are results, not test failures.
 
 ## Evaluation
 ```powershell
-python evaluation/evaluate.py --volumes 1000,10000,100000 --repeats 3
+python evaluation/evaluate.py --volumes 1000,10000,100000 --repeats 3            # --set basic|hard|all
 python evaluation/evaluate.py --tshark "C:\Program Files\Wireshark\tshark.exe"   # tshark not in PATH
+python evaluation/sensitivity.py --volume 10000 --repeats 3
+python evaluation/baselines.py --volume 10000 --repeats 3
+python evaluation/baselines.py --legacy-python path\to\venv\Scripts\python.exe --timing-volumes 1000,10000
 ```
 For every volume and seed all scenarios are generated and analysed. Unit of evaluation is
 scenario × attack type (TP/FP/FN/TN over the 4 types), from which precision, recall and F1
 are computed; compromise detection is reported separately. Timing columns: `tshark` (field
 extraction), `Аналіз` (analyzer on the TSV), `Повний цикл` (PCAP → report). Output goes to
 `results/` (`evaluation.md`, `evaluation.json`, `evaluation_summary.csv`,
-`evaluation_details.csv`).
+`evaluation_details.csv`, `sensitivity.csv`, `sensitivity_{basic,hard,all}.png`,
+`baselines.md`, `baselines.csv`, `baselines_timing.csv`).
+`--legacy-python` needs a venv with `pyshark==0.6`; the old script is read from git history
+(commit `92c70f3`).
+
+## Results
+Synthetic data only (3 seeds × volumes 1 000 / 10 000 / 100 000 background packets = 117
+datasets, 4 attack types each). Numbers are from one Windows machine and one run of each
+benchmark; the timings are indicative only.
+
+### Detection quality
+| Set | TP | FP | FN | TN | Precision | Recall | F1 |
+|---|---|---|---|---|---|---|---|
+| basic | 45 | 0 | 0 | 207 | 1.000 | 1.000 | 1.000 |
+| hard | 12 | 33 | 24 | 147 | 0.267 | 0.333 | 0.296 |
+| all | 57 | 33 | 24 | 354 | 0.633 | 0.704 | 0.667 |
+
+The perfect basic result is **not evidence of quality on real traffic**: the thresholds were
+set while building those datasets. The hard set is the more honest estimate of how the
+heuristics behave when assumptions break. Per scenario (9 runs each):
+
+| Scenario | Truth | Detector output | Compromise (truth → detected) |
+|---|---|---|---|
+| `nat_brute_force` | brute_force | brute_force ×3, **password_spraying ×6** | no → **yes** ×9 |
+| `nat_legit_burst` | none | **password_spraying ×9** | no → **yes** ×9 |
+| `spray_slow` | password_spraying | **low_and_slow ×9** (alarm, wrong type) | no → no |
+| `spray_stealth` | password_spraying | **nothing ×9** | no → no |
+| `single_connection` | brute_force | brute_force ×9 | no → no |
+| `password_rotation` | none | **distributed ×9** | no → **yes** ×9 |
+
+Reasons: the unit of detection is the source IP, so NAT merges many people into one
+"attacker" (and a legitimate login after typos behind it is flagged as a compromise); spraying
+below `spray_window` rate is reclassified as `low_and_slow`, and below every window it is
+invisible; a mass forced password change looks like a distributed attack. An attack inside a
+single TCP connection is handled correctly, because attempts, not connections, are counted.
+Under the per-type metric a mislabelled attack counts as one FN and one FP.
+
+### Threshold sensitivity
+One threshold varied at a time (14 sweeps, `results/sensitivity_*.png`, `sensitivity.csv`):
+- Basic set: F1 stays 1.0 on a wide plateau for most thresholds (for example `bf_window` 10–600 s),
+  and drops only at the edges: `bf_min_unique_credentials` = 1 (0.91, the diversity guard
+  off), `spray_min_users` = 3 (0.55), `ls_min_failures` ≥ 24 or `ls_window` ≤ 1800 s (0.89).
+  So the default values are not on a knife edge, but this also shows the basic set cannot
+  tell good thresholds from mediocre ones.
+- Hard set: the default F1 is 0.30 and no single-threshold change reaches more than 0.67
+  (widening `spray_window` to 3600 s). Failures on NAT and password rotation are not
+  threshold problems: the IP is the wrong unit.
+Defaults were deliberately left unchanged.
+
+### Baselines
+Binary question per capture ("is there an attack?"), 39 datasets (21 basic, 18 hard); every
+method gets the same parsed login attempts. `naive_*` = ≥10 failures / 60 s or ≥12 / 1 h per
+IP with no diversity check; `legacy_total` = the first version's logic (≥5 failures per IP anywhere in the
+capture; re-implemented on the common parser).
+
+| Method | Precision | Recall | F1 (basic) | F1 (hard) | F1 (all) |
+|---|---|---|---|---|---|
+| full detector | 0.800 | 0.889 | 1.000 | 0.667 | 0.842 |
+| naive_60s | 0.833 | 0.556 | 0.667 | 0.667 | 0.667 |
+| naive_1h | 0.778 | 0.778 | 0.800 | 0.750 | 0.778 |
+| naive_any | 0.778 | 0.778 | 0.800 | 0.750 | 0.778 |
+| legacy_total | 0.818 | 1.000 | 0.909 | 0.889 | 0.900 |
+
+Reading it honestly: on the basic set the diversity guard is what separates the full detector
+from the naive ones (all naive methods alarm on `noisy_legit`; `naive_60s` also misses
+`low_and_slow` and `distributed`). On the hard set the full detector is **not** better than
+the naive ones, and `legacy_total` scores highest overall because it has no window and no
+guard, so it never misses; its false positives are understated here since every capture
+lasts only ~3 hours - over days, every IP with 5 typos would raise an alarm.
+
+### Speed
+| Background packets | PCAP packets | Old version (pyshark) | Current | Speed-up |
+|---|---|---|---|---|
+| 1 000 | 3 074 | 4.9 s | 0.28 s | ×17 |
+| 10 000 | 12 078 | 18.0 s | 0.49 s | ×37 |
+
+Current pipeline, 100 000 background packets (~101 000 in the PCAP): tshark ≈ 2.2 s, analyzer ≈ 0.19 s
+(`pkts/s` ≈ 45 000 end to end). tshark dominates the time (> 90 %).
 
 ## Limitations
 - Encrypted control channels (FTPS / `AUTH TLS`, SFTP) cannot be inspected.
 - TCP retransmissions are not de-duplicated; capture loss can hide attempts.
-- Thresholds are heuristics tuned on the synthetic datasets; tune them for real traffic.
+- All results are on synthetic Scapy traffic, including the hard set, which is my construction
+  of plausible failure modes, not a sample of real networks. Thresholds are heuristics; tune
+  them for real traffic and validate on a lab capture (Hydra/Medusa against vsftpd) or a public
+  dataset before drawing conclusions.
+- The source IP is the unit of detection: NAT/proxies and password-rotation days cause false
+  positives (see Results).
 
 ## License
 MIT
