@@ -1,0 +1,2 @@
+# Lab files are bind-mounted into Linux containers: keep LF endings on Windows checkouts.
+lab/** text eol=lf
