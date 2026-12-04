@@ -40,3 +40,13 @@ def test_hash_never_contains_plaintext():
 def test_salt_changes_digest():
     assert PasswordHasher(b"a").digest(b"pw") != PasswordHasher(b"b").digest(b"pw")
     assert PasswordHasher().digest(b"pw") != PasswordHasher().digest(b"pw")  # random salt per run
+
+
+def test_sequence_number_column_is_optional():
+    assert parse_row(row(), {21}).seq is None  # 9-column TSV exported by an older version
+    assert parse_row(row() + ["3054196731"], {21}).seq == 3054196731
+    assert parse_row(row() + [""], {21}).seq is None
+
+
+def test_malformed_sequence_number_row_is_skipped():
+    assert parse_row(row() + ["abc"], {21}) is None

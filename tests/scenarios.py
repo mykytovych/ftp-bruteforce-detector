@@ -38,8 +38,9 @@ class Scenario:
 
 # --------------------------------------------------------------- packet layer
 class Capture:
-    def __init__(self) -> None:
+    def __init__(self, retrans_prob: float = 0.0) -> None:
         self.packets: Packets = []
+        self.retrans_prob = retrans_prob  # chance that a payload segment is sent twice
         self._ports: dict[str, int] = {}
 
     def next_port(self, ip: str) -> int:
@@ -79,6 +80,9 @@ class Conn:
         if payload:
             pkt = pkt / Raw(payload)
         self.cap.packets.append((self.t, bytes(pkt)))
+        if payload and self.cap.retrans_prob > 0 and self.rng.random() < self.cap.retrans_prob:
+            # retransmission after a timeout: identical bytes, same sequence number
+            self.cap.packets.append((self.t + self.rng.uniform(0.2, 1.0), bytes(pkt)))
         if from_client:
             self.cseq += len(payload) + (1 if "S" in flags or "F" in flags else 0)
         else:
@@ -358,14 +362,14 @@ SCENARIO_SETS = {"basic": SCENARIOS, "hard": HARD_SCENARIOS, "all": ALL_SCENARIO
 
 
 # ------------------------------------------------------------------- building
-def build_background(volume: int, seed: int, port: int = 21) -> Packets:
-    cap = Capture()
+def build_background(volume: int, seed: int, port: int = 21, retrans_prob: float = 0.0) -> Packets:
+    cap = Capture(retrans_prob)
     background(cap, random.Random(f"bg-{seed}-{volume}"), volume, port)
     return cap.packets
 
 
-def build_scenario(name: str, bg: Packets, seed: int, port: int = 21) -> Packets:
-    cap = Capture()
+def build_scenario(name: str, bg: Packets, seed: int, port: int = 21, retrans_prob: float = 0.0) -> Packets:
+    cap = Capture(retrans_prob)
     ALL_SCENARIOS[name].build(cap, random.Random(f"{name}-{seed}"), port)
     return sorted(bg + cap.packets, key=lambda p: p[0])
 

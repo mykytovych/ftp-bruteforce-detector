@@ -30,6 +30,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true", help="print JSON to stdout instead of the console report")
     p.add_argument("--config", help="JSON file overriding detection thresholds")
     p.add_argument("--tshark", default="tshark", help="path to the tshark binary")
+    p.add_argument("--keep-retransmissions", action="store_true",
+                   help="do not drop TCP retransmitted segments (default: drop them)")
     p.add_argument("--export-tsv", metavar="PATH",
                    help="only run tshark and save the extracted fields to PATH, then exit")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -40,6 +42,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         cfg = DetectionConfig.from_file(args.config) if args.config else DetectionConfig()
+        if args.keep_retransmissions:
+            cfg.dedup_retransmissions = False
         if args.port:
             cfg.ports = tuple(p for group in args.port for p in group)
 
