@@ -8,7 +8,7 @@ from ftpbf.config import DetectionConfig
 from ftpbf.report import render_console
 from ftpbf.sources import export_tsv, resolve_tshark
 from tests.generate_pcap import generate
-from tests.scenarios import SCENARIOS
+from tests.scenarios import HARD_SCENARIOS, SCENARIOS
 
 needs_tshark = pytest.mark.skipif(resolve_tshark() is None, reason="tshark not installed")
 
@@ -27,6 +27,22 @@ def test_every_scenario_matches_ground_truth(datasets, name):
     sc = SCENARIOS[name]
     assert {d.attack_type.value for d in r.detections} == set(sc.expected)
     assert any(d.compromised for d in r.detections) == sc.compromised
+
+
+@needs_tshark
+@pytest.mark.parametrize("name", list(HARD_SCENARIOS))
+def test_hard_scenarios_run_end_to_end(datasets, name):
+    # No accuracy assertion on purpose: detector mistakes on the hard set are reported by
+    # evaluation/evaluate.py, not hidden by tests (and thresholds are not tuned to them).
+    r = analyze_file(str(datasets / f"{name}.pcap"))
+    assert r.stats["failed_logins"] > 0
+
+
+@needs_tshark
+def test_attack_inside_a_single_tcp_connection_is_one_stream(datasets):
+    r = analyze_file(str(datasets / "single_connection.pcap"))
+    bf = [d for d in r.detections if d.attack_type.value == "brute_force"]
+    assert bf and bf[0].tcp_streams == 1 and bf[0].failed_attempts >= 80
 
 
 @needs_tshark
