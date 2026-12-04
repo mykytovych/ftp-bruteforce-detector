@@ -26,28 +26,63 @@ in Ukrainian; the JSON report uses English keys.
 
 ## Requirements
 - Python 3.10+
-- `tshark` (`apt install tshark` / Wireshark installer) – only required for PCAP input
-- `pip install -r requirements.txt` (`scapy` for the test generator, `pytest`); the detector
-  itself uses only the standard library
+- `tshark` (Wireshark) – only required for PCAP input; see [Installation](#installation)
+- `pip install -r requirements.txt` (`scapy` for the test generator, `pytest`, `matplotlib`
+  for the sensitivity plots); the detector itself uses only the standard library
+
+## Installation
+### Windows (PowerShell)
+```powershell
+winget install WiresharkFoundation.Wireshark      # or the installer from wireshark.org
+python -m venv .venv
+.venv\Scripts\Activate.ps1                         # if blocked: Set-ExecutionPolicy -Scope Process Bypass
+pip install -r requirements.txt
+$env:PYTHONUTF8 = 1                                # UTF-8 console output and file I/O
+```
+The Wireshark installer does **not** add `tshark.exe` to `PATH`. The tool looks for it, in
+this order: the `--tshark` option, `PATH`, the `FTPBF_TSHARK` environment variable and
+`C:\Program Files\Wireshark\tshark.exe`. So it normally works without any setup; to be
+explicit:
+```powershell
+python main.py -f capture.pcap --tshark "C:\Program Files\Wireshark\tshark.exe"
+$env:FTPBF_TSHARK = "C:\Program Files\Wireshark\tshark.exe"   # for the current session
+```
+The tests find tshark the same way (`FTPBF_TSHARK` works there too); without tshark the
+integration tests are skipped, not failed.
+
+### Linux / WSL
+```bash
+sudo apt install tshark python3-venv
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+```
+Under WSL the Linux `tshark` is used and Windows paths must be given as `/mnt/c/...`.
+Do not mix a Linux Python with the Windows `tshark.exe` (and vice versa): pass `--tshark`
+only for a binary of the same OS as Python. If the Debian/Ubuntu installer asks whether
+non-root users may capture packets, answer *No* – analysing files needs no privileges.
 
 ## Usage
-```bash
-python main.py -f capture.pcap                      # analyse a PCAP through tshark
+Examples are PowerShell; on Linux/macOS use `python3` and `\` for line continuation.
+```powershell
+python main.py -f capture.pcap                           # analyse a PCAP through tshark
 python main.py -f capture.pcap --port 21 --port 2121 -o report.json
 python main.py --export-tsv fields.tsv -f capture.pcap   # run tshark once, keep the fields
-python main.py --tsv fields.tsv --json              # analyse the TSV, print JSON
+python main.py --tsv fields.tsv --json                   # analyse the TSV, print JSON
 python main.py -f capture.pcap --config thresholds.json
 ```
 `thresholds.json` may override any field of `DetectionConfig` (`ftpbf/config.py`), e.g.
 `{"bf_min_failures": 20, "ls_window": 7200}`.
 
-Equivalent manual export for Wireshark users:
-```bash
-tshark -r capture.pcap -n -o tcp.desegment_tcp_streams:FALSE -Y "tcp.len > 0 && tcp.port == 21" \
-  -T fields -E separator=/t -E occurrence=f \
-  -e frame.time_epoch -e ip.src -e ip.dst -e ipv6.src -e ipv6.dst \
-  -e tcp.srcport -e tcp.dstport -e tcp.stream -e tcp.payload > fields.tsv
+Equivalent manual export for Wireshark users (prefer `--export-tsv`, it writes the file itself):
+```powershell
+& "C:\Program Files\Wireshark\tshark.exe" -r capture.pcap -n -o tcp.desegment_tcp_streams:FALSE `
+  -Y "tcp.len > 0 && tcp.port == 21" -T fields -E separator=/t -E occurrence=f `
+  -e frame.time_epoch -e ip.src -e ip.dst -e ipv6.src -e ipv6.dst `
+  -e tcp.srcport -e tcp.dstport -e tcp.stream -e tcp.payload |
+  Out-File -Encoding utf8 fields.tsv
 ```
+In Windows PowerShell 5.1 a plain `> fields.tsv` writes UTF-16, which cannot be read; use
+`Out-File -Encoding utf8` (the BOM it adds is accepted) or `cmd /c "... > fields.tsv"`.
 
 ## Detection model (defaults)
 | Type | Condition inside the sliding window |
@@ -88,7 +123,7 @@ evaluation/evaluate.py   precision/recall/F1 + timing benchmark
 ```
 
 ## Test datasets
-```bash
+```powershell
 python tests/generate_pcap.py --out datasets --volume 10000 --seed 1
 ```
 Writes one PCAP per scenario plus `labels.json`. Each is legitimate background traffic
@@ -99,13 +134,15 @@ Writes one PCAP per scenario plus `labels.json`. Each is legitimate background t
 git-ignored).
 
 ## Tests
-```bash
+```powershell
 pytest
 ```
+Tests that need tshark are skipped when it cannot be found (see [Installation](#installation)).
 
 ## Evaluation
-```bash
+```powershell
 python evaluation/evaluate.py --volumes 1000,10000,100000 --repeats 3
+python evaluation/evaluate.py --tshark "C:\Program Files\Wireshark\tshark.exe"   # tshark not in PATH
 ```
 For every volume and seed all scenarios are generated and analysed. Unit of evaluation is
 scenario × attack type (TP/FP/FN/TN over the 4 types), from which precision, recall and F1
