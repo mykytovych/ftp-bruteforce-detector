@@ -33,6 +33,7 @@ class FtpEvent:
     stream: int
     direction: str  # "c2s" (client -> server) or "s2c"
     data: bytes
+    seq: int | None = None  # raw TCP sequence number of data[0]; None for TSV files without it
 
 
 @dataclass(slots=True)
