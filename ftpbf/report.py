@@ -71,6 +71,9 @@ def render_console(result: AnalysisResult) -> str:
         _row("TCP-потоків", st["tcp_streams"]),
         _row("Спроб автентифікації", f"{st['login_attempts']} "
              f"(невдалих: {st['failed_logins']}, успішних: {st['successful_logins']})"),
+        *([_row("Відкинуто ретрансмісій TCP", f"{st['retransmissions_dropped']} "
+                f"({st['retransmitted_bytes']} байт)")]
+          if st.get("retransmissions_dropped") is not None else []),
         _row("Час аналізу, с", st["analysis_time_s"]),
         "-" * WIDTH,
     ]

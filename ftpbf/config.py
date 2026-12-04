@@ -11,6 +11,7 @@ from typing import Any
 class DetectionConfig:
     ports: tuple[int, ...] = (21,)
     hash_length: int = 12  # hex chars kept from SHA-256
+    dedup_retransmissions: bool = True  # drop TCP retransmitted bytes (needs the seq column)
 
     # brute_force: high rate of failures with diverse credentials
     bf_window: float = 60.0

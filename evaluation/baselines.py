@@ -40,6 +40,7 @@ from evaluate import metrics  # noqa: E402
 from sensitivity import prepare  # noqa: E402
 from ftpbf.analyzer import analyze_events, analyze_file, extract_attempts  # noqa: E402
 from ftpbf.config import DetectionConfig  # noqa: E402
+from ftpbf.dedup import RetransmissionFilter  # noqa: E402
 from ftpbf.hashing import PasswordHasher  # noqa: E402
 from ftpbf.models import LoginAttempt  # noqa: E402
 from ftpbf.sources import resolve_tshark  # noqa: E402
@@ -81,7 +82,8 @@ def verdicts(data, cfg: DetectionConfig) -> list[dict]:
     """Per dataset: did each method raise an alarm?"""
     out = []
     for name, hard, events in data:
-        attempts, _, _, _ = extract_attempts(events, PasswordHasher(length=cfg.hash_length))
+        attempts, _, _, _ = extract_attempts(events, PasswordHasher(length=cfg.hash_length),
+                                          RetransmissionFilter() if cfg.dedup_retransmissions else None)
         alarms = {"full": bool(analyze_events(events, cfg).detections)}
         alarms.update({m: bool(f(attempts)) for m, f in METHODS.items()})
         out.append({"scenario": name, "hard": hard, "attack": bool(ALL_SCENARIOS[name].expected), **alarms})
