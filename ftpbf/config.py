@@ -7,6 +7,20 @@ from dataclasses import asdict, dataclass, fields
 from typing import Any
 
 
+def _check_type(name: str, value: Any, default: Any) -> None:
+    """Reject values that would only fail later, deep inside a detector, with a bare TypeError."""
+    if isinstance(default, bool):
+        ok, expected = isinstance(value, bool), "true or false"
+    elif isinstance(default, int):
+        ok, expected = isinstance(value, int) and not isinstance(value, bool), "an integer"
+    elif isinstance(default, float):
+        ok, expected = isinstance(value, (int, float)) and not isinstance(value, bool), "a number"
+    else:
+        return  # ports: checked by the caller
+    if not ok:
+        raise ValueError(f"config key {name}: expected {expected}, got {value!r}")
+
+
 @dataclass
 class DetectionConfig:
     ports: tuple[int, ...] = (21,)
@@ -41,13 +55,21 @@ class DetectionConfig:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DetectionConfig:
+        if not isinstance(data, dict):
+            raise ValueError("the config must be a JSON object of threshold: value pairs")
         known = {f.name for f in fields(cls)}
-        unknown = set(data) - known
+        unknown = {str(k) for k in data} - known
         if unknown:
             raise ValueError(f"unknown config keys: {', '.join(sorted(unknown))}")
+        defaults = cls()
         data = dict(data)
+        for name, value in data.items():
+            _check_type(name, value, getattr(defaults, name))
         if "ports" in data:
-            data["ports"] = tuple(int(p) for p in data["ports"])
+            ports = data["ports"]
+            if not isinstance(ports, list) or not all(isinstance(p, int) and not isinstance(p, bool) for p in ports):
+                raise ValueError("config key ports: expected a list of integers")
+            data["ports"] = tuple(ports)
         return cls(**data)
 
     @classmethod
