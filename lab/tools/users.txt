@@ -1,0 +1,16 @@
+admin
+root
+ftp
+test
+user
+guest
+backup
+www
+deploy
+oracle
+postgres
+alice
+bob
+carol
+dave
+erin

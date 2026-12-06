@@ -1,0 +1,6 @@
+admin:letmein
+alice:Alice#2024x
+bob:B0b-Strong-pw!
+carol:Carol_9917_q
+dave:Dave*Secure44
+erin:Erin+Long-pw-31
