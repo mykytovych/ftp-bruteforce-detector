@@ -65,7 +65,8 @@ case "$name" in
             lftp -u "alice,OldPassw0rd" -e "set net:max-retries 1; ls; bye" "$HOST" >/dev/null 2>&1
             sleep 2
         done
-        lftp -u "alice,Alice#2024x" -e "ls; bye" "$HOST" >/dev/null 2>&1 ;;
+        # the closing login is only the end of the story, its result does not matter for the labels
+        lftp -u "alice,Alice#2024x" -e "ls; bye" "$HOST" >/dev/null 2>&1 || echo "final login failed" >&2 ;;
     *)
         echo "unknown scenario: $name" >&2
         exit 2 ;;
