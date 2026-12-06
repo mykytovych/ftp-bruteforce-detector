@@ -133,6 +133,9 @@ evaluation/
   evaluate.py            precision/recall/F1 + timing benchmark (basic and hard sets)
   sensitivity.py         one-threshold-at-a-time sweeps -> CSV + Precision/Recall plots
   baselines.py           naive / legacy baselines + timing against the old pyshark script
+  real.py                scores the detector on a real capture + ground-truth label file
+  labels/                label files of public datasets (CICIDS2017 FTP-Patator)
+lab/                     isolated Docker lab: vsftpd, Hydra, Medusa, lftp clients, tcpdump
 ```
 
 ## Test datasets
@@ -299,16 +302,93 @@ What this does and does not show:
 - Cost: on 100 000 background packets the analyzer takes ≈ 0.26 s with the filter and ≈ 0.21 s
   without it (single run; end to end unchanged within noise, tshark dominates).
 
+## Real data
+The synthetic results above are not evidence about real software, so the detector was also
+run on captures of **real tools against a real server**: an isolated Docker lab (`lab/`,
+described in [lab/README.md](lab/README.md)) with Debian's `vsftpd`, `hydra`, `medusa` and
+ordinary users working through `lftp`. The lab network is `internal` (no Internet, no access
+to the host). Ground truth is known by construction: the attacker has a fixed address and the
+attack window is recorded with the clock that stamps the capture.
+
+```powershell
+.\lab\run-lab.ps1                        # builds the image, captures every scenario, writes labels
+.\lab\run-lab.ps1 -Scenario hydra_hit    # one scenario
+python evaluation/real.py -f lab/captures/hydra_hit.pcap --labels lab/captures/hydra_hit.labels.json
+```
+
+### Lab results
+One run of each scenario, thresholds untouched (`python evaluation/real.py`, results in
+`results/real/`). "Attempts" are the login attempts the detector counted; for the attacks the
+number can be checked against the number of `PASS` commands from the attacker found with tshark.
+
+| Run | Packets | Attempts counted | Truth | Detector | Compromise (truth / detected) | False alarms |
+|---|---|---|---|---|---|---|
+| `hydra_miss` | 11 344 | 1 024 (= `PASS` from attacker) | brute_force | brute_force, high, 4.8 attempts/s, 16 users, 64 distinct passwords | no / no | 0 |
+| `hydra_hit` | 430 | 33 (31 failed, 2 ok) | brute_force, compromise | brute_force, **critical**, 4 file commands after the login | yes / yes | 0 |
+| `medusa_miss` | 2 734 | 192 (195 `PASS` sent) | brute_force | brute_force, high, 1.4 attempts/s, 5 users | no / no | 0 |
+| `spray` | 460 | 40 (= `PASS`) | password_spraying | password_spraying, 40 users, 1 password | no / no | 0 |
+| `legit_office` | 2 282 | 60 (15 failed) | no attack | nothing | - | 0 |
+| `noisy_cron` | 1 087 | 31 (30 failed) | no attack | nothing; 1 alarm **suppressed** (30 failures, one credential) | - | 0 |
+| `mixed` | 14 225 | 1 099 (1 024 attacker, 75 legitimate) | brute_force | brute_force from the attacker only | no / no | 0 |
+
+Scored over the 5 attacks: recall 5/5, detection precision 5/5, type correct 5/5, compromise
+correct 5/5 (`hydra_hit`: a successful login after 31 failures is reported and the intruder's
+commands are counted). The `noisy_cron` result is the diversity guard doing its job: a broken
+job repeating one stale password 30 times is suppressed instead of reported.
+
+How much this proves is limited:
+- It is one clean network, throwaway accounts, three legitimate clients and about 60-75
+  legitimate sessions per run, with the attacker on its own address. None of the hard cases
+  of the synthetic set (NAT, password rotation, slow spraying) was recreated here, so these
+  are the *easy* real cases. A perfect score here says the parsing and state machine cope with
+  real client and server implementations; it does not say the heuristics generalise.
+- Real behaviour the synthetic generator does not have, and the detector handles: `lftp`
+  tries `AUTH TLS` first and `vsftpd` answers `530` before any login; Hydra opens a new
+  connection after every third failure (352 streams for 1 024 attempts); `vsftpd` slows each
+  failed login by about a second. For `hydra_miss`, `hydra_hit` and `spray` the attempt counts
+  equal the number of `PASS` commands on the wire.
+- Medusa did not work through the 16 x 64 list (192 attempts in 139 s; I did not investigate
+  why), so its row is a smaller attack than `hydra_miss`. 3 of its `PASS` commands got no
+  `230/530` reply before the connection closed and are not counted as attempts.
+- The `slow` scenario (low-and-slow Hydra, about 10 minutes) exists in the lab but was not run.
+
+### What went wrong while measuring
+The first captures were wrong, and the detector was right to report what it saw in them.
+`tcpdump` wrote every packet straight to a Windows bind mount, could not keep up and
+lost packets: the end of the attack was missing, and in `hydra_hit` the successful login and the
+intruder's commands with it, so the compromise was *not* detected (and in the same capture
+the missing `USER`/`PASS` made a login without a username). Writing to the container's disk
+and copying the file when the capture stops fixed it; the lab now keeps `tcpdump`'s own
+statistics (`<run>.tcpdump.log`, 0 packets dropped in every run reported above). One earlier
+`hydra_miss` recording also ended about 40 s before the attack did for a reason I did not
+find; it was discarded and recorded again. In every reported attack run the capture covers
+the whole attack window (the last packet is no more than 0.1 s before `attack_end` in
+`lab/captures/*.window`; `hydra_hit` runs 3 s past it while idle connections time out).
+
+### CICIDS2017 (not run)
+A public dataset with FTP brute force exists: CICIDS2017, Tuesday, FTP-Patator, 9:20-10:20
+(about 11 GB PCAP, download it yourself from the Canadian Institute for Cybersecurity). The
+label file `evaluation/labels/cicids2017_tuesday_ftp.json` is prepared but **no result is
+reported**: I did not download the capture. The time zone offset (`-03:00`), the attacker
+addresses (`205.174.165.73`, seen as `172.16.0.1` behind the firewall) and the label itself
+come from the dataset's documentation and must be checked against the capture. Whether
+FTP-Patator succeeded is not documented, so compromise is not scored (`null`).
+```powershell
+python -m ftpbf -f Tuesday-WorkingHours.pcap --export-tsv fields.tsv      # slow, run once
+python evaluation/real.py --tsv fields.tsv --labels evaluation/labels/cicids2017_tuesday_ftp.json
+```
+
 ## Limitations
 - Encrypted control channels (FTPS / `AUTH TLS`, SFTP) cannot be inspected.
 - Retransmitted bytes are dropped, but lost packets are not recovered: a hole in the capture
   stays a hole and can hide attempts. Reordered segments are processed in arrival order, and
   only the last 256 disjoint byte ranges per stream direction are remembered (matters only
   for captures with massive loss).
-- All results are on synthetic Scapy traffic, including the hard set, which is my construction
-  of plausible failure modes, not a sample of real networks. Thresholds are heuristics; tune
-  them for real traffic and validate on a lab capture (Hydra/Medusa against vsftpd) or a public
-  dataset before drawing conclusions.
+- Most results are on synthetic Scapy traffic, including the hard set, which is my
+  construction of plausible failure modes, not a sample of real networks. The only real
+  captures are from a small Docker lab (see [Real data](#real-data)); no production traffic
+  and no public dataset has been evaluated. Thresholds are heuristics; tune them for your
+  traffic and validate before drawing conclusions.
 - The source IP is the unit of detection: NAT/proxies and password-rotation days cause false
   positives (see Results).
 
