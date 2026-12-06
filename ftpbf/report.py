@@ -29,6 +29,16 @@ def _row(label: str, value) -> str:
     return f"    {label + ':':<42}{value}"
 
 
+def _filter_lines(filters: dict[str, str], successful: bool = True) -> list[str]:
+    """Display filters, one per line and unwrapped, so that they can be copied into Wireshark."""
+    lines = ["    Фільтри Wireshark (display filter):"]
+    for key, label in (("all", "увесь FTP-трафік атаки"), ("failed_logins", "лише невдалі входи (530)"),
+                       ("successful_logins", "лише успішні входи (230)")):
+        if key != "successful_logins" or successful:
+            lines += [f"      # {label}", f"      {filters[key]}"]
+    return lines
+
+
 def _detection_lines(i: int, d: Detection) -> list[str]:
     lines = [
         f"[!] Виявлено атаку №{i}: {ATTACK_NAMES[d.attack_type]}",
@@ -58,7 +68,7 @@ def _detection_lines(i: int, d: Detection) -> list[str]:
         if c.commands_by_type:
             lines.append(_row("  розподіл за командами",
                               ", ".join(f"{k}×{v}" for k, v in c.commands_by_type.items())))
-    return lines
+    return lines + _filter_lines(d.wireshark_filters(), successful=d.compromised)
 
 
 def render_console(result: AnalysisResult) -> str:
@@ -87,6 +97,7 @@ def render_console(result: AnalysisResult) -> str:
             f"[i] Ігноровано (імовірне хибне спрацювання): {s.client_ip} → {s.server_ip}:{s.server_port}",
             _row("Причина", REASON_NAMES.get(s.reason, s.reason)),
             _row("Невдалих спроб / унікальних облікових даних", f"{s.failed_attempts} / {s.unique_credentials}"),
+            *_filter_lines(s.wireshark_filters(), successful=False)[:3],
             "-" * WIDTH,
         ]
     if result.detections:

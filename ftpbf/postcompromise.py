@@ -53,6 +53,7 @@ def attach_compromise(detections: list[Detection], attempts: list[LoginAttempt],
                     continue
                 c = cmds.get(s.id, Counter())
                 total.update(c)
+                info.last_success_ts = max(s.ts, info.last_success_ts or s.ts)
                 info.successful_logins.append({
                     "time": iso(s.ts), "source_ip": ip, "username": s.username,
                     "tcp_stream": s.stream, "failures_before": prior,
