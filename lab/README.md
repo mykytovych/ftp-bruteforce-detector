@@ -50,4 +50,10 @@ detection in `legit_office` or `noisy_cron` is a false alarm.
 - Real clients show behaviour the synthetic generator does not: `lftp` tries `AUTH TLS` first and
   vsftpd answers `530` before any login, Hydra reconnects after every third failure, and
   `vsftpd` slows each failed login by a second.
+- `tcpdump` writes to the container's own disk and the file is copied to `captures\` when the
+  capture stops. Writing straight to the Windows bind mount dropped packets (the end of the
+  attack, even the successful login). `<run>.tcpdump.log` holds tcpdump's statistics: check
+  that it says `0 packets dropped by kernel` before trusting a capture.
+- Medusa does not work through the whole wordlist (about 190 of 1024 attempts in the
+  reference run); the labels cover the attack window, not a number of attempts.
 - Thresholds are never tuned on these captures.
