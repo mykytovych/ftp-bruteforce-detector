@@ -93,6 +93,38 @@ are still analysed, just without retransmission filtering.
 In Windows PowerShell 5.1 a plain `> fields.tsv` writes UTF-16, which cannot be read; use
 `Out-File -Encoding utf8` (the BOM it adds is accepted) or `cmd /c "... > fields.tsv"`.
 
+## Looking at a detection in Wireshark
+Every detection (and every ignored false positive) comes with three display filters, in the
+console report and in the JSON (`wireshark_filters`). Paste one into the display filter bar of
+Wireshark with the same PCAP open, or use it with tshark:
+```powershell
+& "C:\Program Files\Wireshark\tshark.exe" -r capture.pcap -Y "<filter from the report>"
+```
+| Key | Selects |
+|---|---|
+| `all` | FTP control traffic between the attack sources and the server inside the attack window |
+| `failed_logins` | the same, only the `530` replies: one packet per failed attempt |
+| `successful_logins` | the same, only the `230` replies (shown in the console only when compromised) |
+
+Example (a Hydra run against the lab, 40 failed attempts):
+```
+ip.addr == 172.28.0.20 && ip.addr == 172.28.0.10 && tcp.port == 21 && frame.time_epoch >= 1796564628.723 && frame.time_epoch <= 1796564669.781 && ftp.response.code == 530
+```
+Notes:
+- Times are `frame.time_epoch`, so the filter does not depend on the time zone. The window is
+  widened by 5 s on both sides (the detection is stamped with the `PASS` time, the handshake and
+  `USER` come earlier and the reply later) and, for a compromise, extended to the successful
+  login. Commands the intruder sends long after that are outside the window: drop the time
+  conditions to see them.
+- Several sources are written as `(ip.addr == a || ip.addr == b)`, not with `in {a b}`: the
+  separator inside the braces differs between Wireshark versions and Wireshark 4.6 rejects
+  whitespace. IPv6 sources use `ipv6.addr`.
+- `failed_logins` counts every `530` in the window, so it equals the detector's number of
+  failures only when nothing else in that window answers `530`. Example: `lftp` first tries
+  `AUTH TLS`, which `vsftpd` refuses with `530` (31 failed attempts, 32 packets in the lab's
+  `hydra_hit` capture, the extra one is the intruder's own `lftp`).
+- Behind NAT the filter also shows the other users of the same address.
+
 ## Detection model (defaults)
 | Type | Condition inside the sliding window |
 |---|---|
@@ -123,6 +155,7 @@ ftpbf/
   detectors.py           sliding-window detectors + false-positive guards + severity
   postcompromise.py      230-after-failures and file-command counting
   analyzer.py            pipeline glue
+  wireshark.py           Wireshark display filters for a detection
   report.py              Ukrainian console report + JSON
   config.py, models.py   thresholds and data classes
 tests/
