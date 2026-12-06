@@ -30,7 +30,11 @@ New-Item -ItemType Directory -Force $captures | Out-Null
 if ($IncludeSlow -and ($Scenario -notcontains 'slow')) { $Scenario += 'slow' }
 
 function Invoke-Compose {
-    docker compose -f $composeFile @args
+    # docker writes progress to stderr; in Windows PowerShell 5.1 that would abort a 'Stop' script
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { docker compose -f $composeFile @args 2>&1 | ForEach-Object { "$_" } | Write-Host }
+    finally { $ErrorActionPreference = $previous }
     if ($LASTEXITCODE -ne 0) { throw "docker compose $($args -join ' ') failed ($LASTEXITCODE)" }
 }
 
