@@ -45,6 +45,7 @@ function Start-Capture([string]$name) {
 }
 
 function Stop-Capture {
+    Start-Sleep -Seconds 3   # let the last packets reach tcpdump before it is stopped
     Invoke-Compose stop capture
     Start-Sleep -Seconds 1
 }
