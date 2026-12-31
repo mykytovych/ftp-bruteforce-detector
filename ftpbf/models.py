@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
 
+from .wireshark import display_filters
+
 
 class AttackType(str, Enum):
     BRUTE_FORCE = "brute_force"
@@ -70,6 +72,7 @@ class Compromise:
     successful_logins: list[dict[str, Any]] = field(default_factory=list)
     post_compromise_commands: int = 0
     commands_by_type: dict[str, int] = field(default_factory=dict)
+    last_success_ts: float | None = None  # epoch of the latest 230 (it can come after the attack ended)
 
 
 @dataclass
@@ -99,6 +102,13 @@ class Detection:
     def duration_s(self) -> float:
         return self.end_ts - self.start_ts
 
+    def wireshark_filters(self) -> dict[str, str]:
+        """Display filters for this attack; the window reaches the successful login, if any."""
+        end = self.end_ts
+        if self.compromise is not None and self.compromise.last_success_ts is not None:
+            end = max(end, self.compromise.last_success_ts)
+        return display_filters(self.sources, self.server_ip, self.server_port, self.start_ts, end)
+
     def to_dict(self) -> dict[str, Any]:
         comp = self.compromise or Compromise()
         return {
@@ -124,6 +134,7 @@ class Detection:
             "successful_logins": comp.successful_logins,
             "post_compromise_commands": comp.post_compromise_commands,
             "post_compromise_commands_by_type": comp.commands_by_type,
+            "wireshark_filters": self.wireshark_filters(),
         }
 
 
@@ -141,6 +152,9 @@ class Suppressed:
     tcp_streams: int
     reason: str
 
+    def wireshark_filters(self) -> dict[str, str]:
+        return display_filters([self.client_ip], self.server_ip, self.server_port, self.start_ts, self.end_ts)
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "source_ip": self.client_ip,
@@ -152,6 +166,7 @@ class Suppressed:
             "unique_credentials": self.unique_credentials,
             "tcp_streams": self.tcp_streams,
             "reason": self.reason,
+            "wireshark_filters": self.wireshark_filters(),
         }
 
 
